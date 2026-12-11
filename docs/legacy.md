@@ -9,9 +9,11 @@
 | 2023-11-25 | `ca8f5102` | "Added book inventory scripts and data": `_data/bookstore/` and four CSVs |
 | 2023-11-27 | `2213db4f` | "bookstore updates": the CSVs moved into `_data/bookstore/` |
 | 2024-03-07 | `7d79c3fd` | "moved bookstore to quests": the folder moved to `pages/_quests/bookstore/` |
-| 2024-05-11 | `a52bf064` | "Major cleanup" deleted it |
+| 2024-05-11 | `a52bf064` | "Major cleanup": the folder moved to `pages/_quests/lvl_0010/bookstore/` |
+| 2024-05-28 | `7da8c3cd` | "clean up": the two-row trial `output.csv` emptied |
+| 2025-07-22 | `b0915204` | Deleted, in a commit that added a settings script |
 
-The restore was done with `git filter-repo` on a clone of it-journey at `7d79c3fd`. It kept only those paths and mapped each of them to `legacy/`. The two later commits only moved files that were otherwise unchanged, so they became empty and dropped out. The first commit survives here with its original author and date. Everything since then is the rebuild.
+The restore was done with `git filter-repo` on a clone of it-journey at `7d79c3fd`. It kept only those paths and mapped each of them to `legacy/`. The two commits up to that point only moved files that were otherwise unchanged, so they became empty and dropped out. The later copy under `lvl_0010/` was byte-identical apart from the emptied `output.csv`, so nothing that was ever committed is missing. The first commit survives here with its original author and date. Everything since then is the rebuild.
 
 ## What the scripts did
 
@@ -31,6 +33,15 @@ The output has four kinds of error, and each one became a rule in [intake.md](in
 | Swapped fields | `- Avon` as the title and `Watership Down` as the author | Every candidate is also scored the other way round |
 | Misreadings | `Fride &prejudice.` | Calibrated fuzzy scores, and a pass over the author's other works |
 | Guessed ISBNs | the first edition of the first search hit, e.g. `8203086489` for "Fride &prejudice." | Work matches carry no ISBN; a legacy ISBN is only a hint, checked against the title and author |
+
+## Where the cards are
+
+The card collection itself was never committed. Git only ever held one card, `pg_2379.json`. Each Document AI result embeds a PNG scan of its card (2623 × 1524 pixels), so the JSON files are the digitized cards.
+
+- **What it was:** about 4,214 card images named `pg_1` to `pg_4214`, run through a custom Document AI extractor with `book_title` and `book_author` labels as a batch job. `2adbb1321d218103` is the batch's output folder. 3,508 cards produced a title or an author, and the other 706 numbers never appear in the CSVs: they are blank, the backs of cards, or cards where nothing was extracted.
+- **Where the scripts read it:** `json-extractor.py` walked `_data\bookstore\test` in the it-journey clone on the Windows machine where it ran. `git mv` moves only tracked files, so if that clone still exists, the untracked JSON files are probably still at that original path.
+- **Where Document AI kept it:** batch processing reads its input from a Google Cloud Storage bucket and writes its output to one. Unless they were deleted, the images and the JSON results are still in the bucket of the Google Cloud project that ran the extractor, along with the extractor's labelled training set.
+- **What survives without it:** every title and author entity, by file name, in `combined_output.csv`. The price, quantity, binding and date on each card are only in the JSON files. `bookstore import docai <folder>` reads those files directly, so finding the folder brings all of it back.
 
 ## Re-running it
 
