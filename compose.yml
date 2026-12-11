@@ -1,10 +1,10 @@
-# docker compose up --build  ->  http://127.0.0.1:8040
+# docker compose up --build  ->  http://127.0.0.1:8040 (BOOKSTORE_APP_PORT moves the host port)
 services:
-  bookstore:
+  app:
     build: .
     image: bookstore:local
     ports:
-      - "127.0.0.1:8040:8040"
+      - "127.0.0.1:${BOOKSTORE_APP_PORT:-8040}:8040"
     env_file:
       - path: .env
         required: false
