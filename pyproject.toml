@@ -35,7 +35,7 @@ Changelog = "https://github.com/bamr87/bookstore/blob/main/CHANGELOG.md"
 bookstore = "bookstore.cli:app"
 
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools>=84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
