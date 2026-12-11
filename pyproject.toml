@@ -1,0 +1,57 @@
+[project]
+name = "bookstore"
+version = "0.1.0"
+description = "A bookstore platform: scan, catalog, track, search, organize and analyze a stock of books"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "bamr87" }]
+keywords = ["bookstore", "inventory", "isbn", "catalog", "open-library", "barcode"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Framework :: FastAPI",
+  "Topic :: Office/Business",
+]
+# Fleet rule: dependencies float to their latest release (lower bounds only, no pins or ceilings).
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn>=0.27",
+  "typer>=0.12",
+  "httpx>=0.27",
+  "rapidfuzz>=3",
+  "pydantic>=2",
+  "python-multipart",
+]
+
+[project.optional-dependencies]
+scan = ["zxing-cpp>=2.2", "pillow>=10"]   # read ISBN barcodes from photos
+dev = ["pytest>=8", "ruff>=0.5", "zxing-cpp>=2.2", "pillow>=10"]
+
+[project.urls]
+Homepage = "https://github.com/bamr87/bookstore"
+Changelog = "https://github.com/bamr87/bookstore/blob/main/CHANGELOG.md"
+
+[project.scripts]
+bookstore = "bookstore.cli:app"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["bookstore*"]
+
+[tool.setuptools.package-data]
+"bookstore.web" = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 140
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I"]
+ignore = ["E501", "E731", "B008"]   # long SQL lines read better whole; B008 is the typer/FastAPI idiom
