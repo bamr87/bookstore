@@ -1,0 +1,25 @@
+# docker compose up --build  ->  http://127.0.0.1:8040
+services:
+  bookstore:
+    build: .
+    image: bookstore:local
+    ports:
+      - "127.0.0.1:8040:8040"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - bookstore-data:/data
+    labels:
+      com.bamr87.fleet.repo: bamr87/bookstore
+      com.bamr87.fleet.project: bookstore
+      com.bamr87.fleet.stack: python
+      com.bamr87.fleet.log_format: json
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  bookstore-data:

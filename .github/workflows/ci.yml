@@ -1,0 +1,24 @@
+name: CI
+
+# Adopted from bamr87/bamr87 via the standardize kit. A thin caller: the gate logic is shared and
+# versioned in bamr87/bamr87/.github/workflows/standard-ci.yml. Don't edit the logic here.
+# `python-extras: dev` installs pytest, ruff and the barcode reader, so the whole suite runs.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: bamr87/bamr87/.github/workflows/standard-ci.yml@v2
+    with:
+      python-extras: dev
+    secrets: inherit

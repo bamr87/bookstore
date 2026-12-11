@@ -1,0 +1,20 @@
+.venv/
+__pycache__/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# local configuration and data: a shop's database is its own, never committed
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+/exports/
+
+# tool output
+.playwright-mcp/
+test-results/
