@@ -93,3 +93,22 @@ def test_image_scan(client):
     result = client.post("/api/v1/scans/image", files={"image": ("cover.png", buffer.getvalue(), "image/png")}, data={"receive": "1"})
     assert result.status_code == 201 and result.json()["isbns"] == ["9780141439808"]
     assert client.post("/api/v1/scans/image", files={"image": ("x.txt", b"hello", "text/plain")}).status_code == 415
+
+
+def test_concurrent_requests_share_the_database_lock(conn, settings, library, lookup):
+    """FastAPI enters and leaves a sync dependency in separate thread-pool calls, which may run on
+    different threads: the database lock must be releasable from any thread, or a request fails and
+    the lock stays held by a thread that never comes back for it."""
+    import asyncio
+
+    import httpx
+
+    app = create_app(settings, conn=conn, lookup=lookup)
+
+    async def burst() -> list[int]:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as http:
+            calls = [http.get("/api/v1/books") for _ in range(60)] + [http.get("/api/v1/analytics/summary") for _ in range(20)]
+            responses = await asyncio.wait_for(asyncio.gather(*calls), timeout=20)
+        return [r.status_code for r in responses]
+
+    assert set(asyncio.run(burst())) == {200}

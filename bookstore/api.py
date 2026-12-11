@@ -11,16 +11,17 @@ SQLite has one writer; requests take a lock around their database work, which is
 
 from __future__ import annotations
 
+import asyncio
 import io
 import logging
 import os
 import sqlite3
-import threading
 import time
 import uuid
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from fastapi import Depends, FastAPI, File, Form, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
@@ -189,7 +190,10 @@ class State:
         self.settings = settings
         self.conn = conn or connect(settings.db_path)
         self.lookup = Lookup(self.conn, settings)
-        self.lock = threading.RLock()
+        # An asyncio lock, not a threading one: FastAPI enters and leaves a sync dependency in separate
+        # thread-pool calls that can run on different threads, and a request waiting for the database
+        # must wait in the event loop, not by holding one of the pool's worker threads.
+        self.lock = asyncio.Lock()
 
 
 def create_app(settings: Settings | None = None, *, conn: sqlite3.Connection | None = None, lookup: Lookup | None = None) -> FastAPI:
@@ -208,8 +212,8 @@ def create_app(settings: Settings | None = None, *, conn: sqlite3.Connection | N
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["*"], allow_headers=["*"])
 
-    def db() -> Iterator[sqlite3.Connection]:
-        with state.lock:
+    async def db() -> AsyncIterator[sqlite3.Connection]:
+        async with state.lock:
             yield state.conn
 
     # -- middleware and errors -------------------------------------------------------------------
@@ -398,21 +402,25 @@ def create_app(settings: Settings | None = None, *, conn: sqlite3.Connection | N
         if len(data) > MAX_IMAGE_BYTES:
             raise ApiError(413, "scan.image_too_large", "the image is larger than 15 MB")
 
-        def work() -> dict[str, Any]:
+        def decode() -> list[str]:
             try:
-                isbns = read_isbns(data)
+                return read_isbns(data)
             except ScanDependencyError as exc:
                 raise ApiError(501, "scan.unavailable", str(exc)) from exc
             except Exception as exc:  # Pillow raises many types for a bad file
                 raise ApiError(422, "scan.unreadable_image", f"could not read the image: {type(exc).__name__}") from exc
-            results = []
-            with state.lock:
-                for code in isbns:
-                    body = ScanIn(code=code, receive=receive, price=price, condition=condition, location=location)
-                    results.append(intake.ingest(state.conn, state.settings, state.lookup, _observation(body, "image")))
-            return {"isbns": isbns, "items": out(results)}
 
-        return await run_in_threadpool(work)
+        def record(isbns: list[str]) -> list[dict[str, Any]]:
+            results = []
+            for code in isbns:
+                body = ScanIn(code=code, receive=receive, price=price, condition=condition, location=location)
+                results.append(intake.ingest(state.conn, state.settings, state.lookup, _observation(body, "image")))
+            return results
+
+        isbns = await run_in_threadpool(decode)  # decoding needs no database: it runs outside the lock
+        async with state.lock:
+            results = await run_in_threadpool(record, isbns)
+        return {"isbns": isbns, "items": out(results)}
 
     @app.get(f"{v1}/scans", tags=["scans"])
     def list_scans(status: str | None = None, source: str | None = None, limit: int = Query(50, ge=1, le=200), cursor: str | None = None, conn: sqlite3.Connection = Depends(db)):
