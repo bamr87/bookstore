@@ -1,0 +1,59 @@
+# Intake: scanning, matching and review
+
+> How a scanned book becomes a catalog entry: the scan sources, the matching passes and their scores, the review queue, and when stock is received.
+
+## The path of a scan
+
+Every way a book comes in produces an **observation**: what the scan saw, kept close to verbatim. That includes an ISBN, a title, authors, a price, a quantity, a binding, a shelf and any notes, plus the raw record (the card's full OCR text, the CSV row). `intake.record` stores it as a **scan** with status `pending`. A scan with a source reference (a file name or a CSV row) is stored only once, so running an import again is safe.
+
+`intake.process` then matches it:
+
+| Outcome | When | Status |
+| --- | --- | --- |
+| Accepted automatically | the best candidate scores at least `BOOKSTORE_AUTO_ACCEPT` (0.88), or the ISBN is already in the catalog | `accepted`, resolution `auto` |
+| Waiting for a person | anything less, including no candidates | `review`, with up to five ranked candidates and a note |
+| Not yet matched | the lookup failed or the shop is offline with nothing cached | stays `pending`, with a note saying why |
+
+From review, a person can **accept a candidate**, **catalog the scan as scanned** (an unverified entry built from the scan's own title and author, with optional corrections), **retry** it, which asks the providers again and bypasses the cache, or **reject** it. `review bulk --min 0.75` shows a plan for accepting every best candidate at or above a score, and `--apply` carries it out.
+
+When a scan is accepted, the scan's `receive` count of copies goes into stock with its price, cost, condition and location (or the card's section). A scan at the counter with `--receive 1` therefore both catalogs and stocks the book. An import receives nothing unless you pass `--receive`.
+
+## Scan sources
+
+| Source | Command / endpoint | What it reads |
+| --- | --- | --- |
+| Barcode scanner | `bookstore scan` (stdin), the web Scan box | The ISBN the scanner types; an 18-digit EAN with a price add-on is cut to its ISBN |
+| Barcode photo | `bookstore scan photo.jpg`, `POST /api/v1/scans/image` | EAN-13 symbols via zxing-cpp (`pip install 'bookstore[scan]'`); up to 15 MB |
+| Typed | `bookstore add ISBN`, `--title/--author`, `POST /api/v1/scans` | ISBN-10 or ISBN-13, checksum verified |
+| Spreadsheet | `bookstore import csv FILE [--map "Col=field"]` | Columns are recognised by name (isbn, title, author, price, qty, condition, shelf …); authors are split on `;` |
+| Inventory cards | `bookstore import docai FOLDER` | Google Document AI JSON: `book_title` / `book_author` entities plus the card text, from which the price, quantity, binding, date and unclassified lines are read |
+| 2023 data | `bookstore import legacy [verified_output.csv]` | One scan per card. The old ISBN is kept only as a hint (see below) |
+
+## Matching
+
+Providers are Open Library (no key) and Google Books (only with `GOOGLE_BOOKS_API_KEY`: the keyless quota is shared and usually spent). `enrich/providers.Lookup` caches every answer in the database for `BOOKSTORE_CACHE_DAYS`, waits `BOOKSTORE_REQUEST_INTERVAL` seconds between requests, and skips a provider for the rest of a run after it answers 403 or 429. A failed lookup never stops a batch: the scan stays pending with the error in its note.
+
+`enrich/matcher.find_candidates` asks in passes, and each pass runs only while nothing scores well enough:
+
+1. **The scanned ISBN** gives the exact edition. That is the whole search when a provider knows the ISBN.
+2. **The ISBN hint** (a legacy guess) looks up the edition behind it, but that edition is scored like any other candidate.
+3. **Title + author.**
+4. **The author text as a title.** This runs when the record looks swapped or has no title: cards put `Watership Down` in the author field.
+5. **Free text** over both fields.
+6. **Every work by the author**, scored on the title. This catches titles misread beyond what a search forgives (`Fride &prejudice.` → *Pride and Prejudice*).
+
+## Scores
+
+`matcher.score` returns a value from 0 to 1 and the reason for it, and the review queue shows both.
+
+- A scanned ISBN that equals the candidate's scores **1.0**.
+- Title and author similarities are **calibrated**. Edit-distance ratios give unrelated titles of similar length about 0.5 and unrelated names about 0.3, so anything below a floor (0.4 for titles, 0.5 for authors) counts as zero, and the range above the floor is stretched back to 0..1.
+- The score is **0.6 × title + 0.4 × author**. An author match cannot rescue a title that doesn't match: when the title scores under 0.5, the total is capped just above it.
+- A **title alone** is capped at 0.8, below auto-accept. "Persuasion" with no author is a likely match, never a certain one.
+- Each candidate is also scored with title and author **swapped**, at a small penalty (×0.97) so that the record as captured wins a tie. Reading a `Last, First` string as a title costs much more (×0.6): `Strachey, Lytton` is a person, not the biography *Lytton Strachey*.
+- An **ISBN hint** whose edition also agrees on title and author adds 0.05.
+- Ties go to the candidate with more editions (the novel *Watership Down* over the film).
+
+## Why a work never carries an ISBN
+
+An Open Library search returns **works**. A work's `isbn` list holds every edition's ISBNs (*Mansfield Park* has more than 1,100 editions), so picking one is a guess. The 2023 pipeline took the first one, and that is where most of its wrong ISBNs came from. A work-level match is therefore catalogued without an ISBN. The ISBN arrives later, when a copy's barcode is scanned or someone types it.
