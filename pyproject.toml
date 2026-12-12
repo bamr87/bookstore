@@ -25,7 +25,7 @@ dependencies = [
 
 [project.optional-dependencies]
 scan = ["zxing-cpp>=2.2", "pillow>=10"]   # read ISBN barcodes from photos
-dev = ["pytest>=8", "ruff>=0.5", "zxing-cpp>=2.2", "pillow>=10"]
+dev = ["pytest>=9.2.0", "ruff>=0.5", "zxing-cpp>=2.2", "pillow>=10"]
 
 [project.urls]
 Homepage = "https://github.com/bamr87/bookstore"
